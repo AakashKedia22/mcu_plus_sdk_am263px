@@ -507,6 +507,70 @@ typedef struct FlashBankCopy_t_
     uint8_t cpuFlashBankType;  /** CPU for which this service is invoked */
 } FlashBankCopy_t;
 
+/* 
+ * -------------------------------------------------------------------------
+ * Service selectors — used in WolfHsmServiceReq_t.svcId
+ * -------------------------------------------------------------------------
+ */
+/** @brief Routed service: wolfHSM client/server frame */
+#define HSM_WOLFHSM_SVC_ID_WOLFHSM             (0x0001U)
+
+/* 
+ * -------------------------------------------------------------------------
+ * Error codes — returned in WolfHsmServiceReq_t.errCode
+ * -------------------------------------------------------------------------
+ */
+/** @brief No error — the service handler ran and produced a response */
+#define HSM_WOLFHSM_ERR_NONE                   (0x00000000U)
+/** @brief args address is outside the HSM permissible range */
+#define HSM_WOLFHSM_ERR_INVALID_ARGS_ADDR      (0x00000001U)
+/** @brief ptrReq address/length is outside the HSM permissible range */
+#define HSM_WOLFHSM_ERR_INVALID_REQ_ADDR       (0x00000002U)
+/** @brief ptrResp address/capacity is outside the HSM permissible range */
+#define HSM_WOLFHSM_ERR_INVALID_RESP_ADDR      (0x00000003U)
+/** @brief reqLen is 0 or larger than the HSM wolfHSM service buffer */
+#define HSM_WOLFHSM_ERR_INVALID_LEN            (0x00000004U)
+/** @brief CRC of the request payload does not match crcReq */
+#define HSM_WOLFHSM_ERR_REQ_CRC                (0x00000005U)
+/** @brief No handler is registered on the HSM for svcId */
+#define HSM_WOLFHSM_ERR_UNSUPPORTED_SVC        (0x00000006U)
+/** @brief The HSM service handler returned failure */
+#define HSM_WOLFHSM_ERR_HANDLER_FAILED         (0x00000007U)
+/** @brief The response does not fit in respCap */
+#define HSM_WOLFHSM_ERR_RESP_TOO_LARGE         (0x00000008U)
+
+/**
+ * @brief
+ * Request struct for HSM_MSG_WOLFHSM_SERVICE: a generic service that carries
+ * an opaque request payload to the HSM handler registered for svcId and
+ * returns its opaque response payload.
+ * Note: The layout must match WolfHsmServiceReq_t in the TIFS hsm_wolfhsm_service_router.h
+ *
+ * @param svcId    Service selector: HSM_WOLFHSM_SVC_ID_*
+ * @param errCode  [out] HSM_WOLFHSM_ERR_*
+ * @param reqLen   Request payload length in bytes
+ * @param respCap  Capacity of the response buffer in bytes
+ * @param respLen  [out] Response payload length in bytes
+ * @param crcReq   CRC16 of the request payload, filled in by the driver
+ * @param crcResp  [out] CRC16 of the response payload, checked by the driver
+ * @param ptrReq   Request payload
+ * @param ptrResp  Response buffer
+ */
+typedef struct WolfHsmServiceReq_t_
+{
+    uint32_t  svcId;     /**< Service selector: HSM_WOLFHSM_SVC_ID_* */
+    uint32_t  errCode;   /**< [out] HSM_WOLFHSM_ERR_* */
+    uint32_t  reqLen;    /**< Request payload length in bytes */
+    uint32_t  respCap;   /**< Capacity of the response buffer in bytes */
+    uint32_t  respLen;   /**< [out] Response payload length in bytes */
+    uint32_t  crcReq;    /**< CRC16 of the request payload */
+    uint32_t  crcResp;   /**< [out] CRC16 of the response payload; with
+                              HSM_WOLFHSM_ERR_HANDLER_FAILED the handler's
+                              status instead */
+    uint8_t  *ptrReq;    /**< Request payload */
+    uint8_t  *ptrResp;   /**< Response buffer */
+} WolfHsmServiceReq_t;
+
 /**
  * @brief
  * Outer request struct for HSM_MSG_CRYPTO_SERVICE.
@@ -1405,6 +1469,29 @@ int32_t HsmClient_CryptoService(HsmClient_t *HsmClient,
                                  CryptoServiceReq_t *svcReq,
                                  CryptoServiceReq_t *respReq,
                                  uint32_t timeout);
+
+/**
+ * @brief  Submit a wolfHSM service request to the HSM.
+ *         Set svcReq->svcId to the service (HSM_WOLFHSM_SVC_ID_WOLFHSM, etc.),
+ *         point svcReq->ptrReq at reqLen bytes of request payload and
+ *         svcReq->ptrResp at a respCap byte response buffer. The driver
+ *         computes crcReq and checks crcResp.
+ *
+ *         With HSMCLIENT_CACHE_ENABLE the response buffer must start on a cache
+ *         line and respCap must be a multiple of the cache line size, as it is
+ *         invalidated after the HSM writes it.
+ *
+ * @param HsmClient  [IN]     HsmClient object
+ * @param svcReq     [IN/OUT] Pointer to WolfHsmServiceReq_t; errCode, respLen
+ *                            and crcResp are written on response
+ * @param timeout    [IN]     Timeout in ticks (SystemP_WAIT_FOREVER to block)
+ *
+ * @return SystemP_SUCCESS on ACK with a valid response, SystemP_FAILURE on
+ *         NACK, bad arguments or a CRC error, SystemP_TIMEOUT on timeout.
+ */
+int32_t HsmClient_WolfHsmService(HsmClient_t *HsmClient,
+                                WolfHsmServiceReq_t *svcReq,
+                                uint32_t timeout);
 
 /**
  *  @brief  Client request to Swap C29 CPU flash banks

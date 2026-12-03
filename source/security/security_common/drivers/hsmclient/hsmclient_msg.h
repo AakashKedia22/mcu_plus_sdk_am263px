@@ -121,6 +121,8 @@ extern "C"
 #define HSM_MSG_UPDATE_BM                        (0x905DU)
 /** @brief Generic Crypto service ID */
 #define HSM_MSG_CRYPTO_SERVICE                   (0xA001U)
+/** @brief wolfHSM service ID */
+#define HSM_MSG_WOLFHSM_SERVICE                   (0xA002U)
 
 /* message flags */
 

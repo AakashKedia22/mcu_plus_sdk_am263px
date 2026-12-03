@@ -3319,3 +3319,123 @@ int32_t HsmClient_getDeviceConfig(HsmClient_t *HsmClient,
     return status;
 }
 
+
+int32_t HsmClient_WolfHsmService(HsmClient_t *HsmClient,
+                                WolfHsmServiceReq_t *svcReq,
+                                uint32_t timeout)
+{
+    int32_t  status = SystemP_FAILURE;
+    uint16_t crcArgs;
+    uint8_t *reqBuff;
+    uint8_t *respBuff;
+    WolfHsmServiceReq_t *effReq;
+    WolfHsmServiceReq_t resp;
+
+    if ((HsmClient == NULL) || (svcReq == NULL) ||
+        (svcReq->ptrReq == NULL) || (svcReq->ptrResp == NULL) ||
+        (svcReq->reqLen == 0U) || (svcReq->reqLen > 0xFFFFU) ||
+        (svcReq->respCap == 0U) || (svcReq->respCap > 0xFFFFU))
+    {
+        return SystemP_FAILURE;
+    }
+#if (HSMCLIENT_CACHE_ENABLE == 1U)
+    /* The response buffer is invalidated after the HSM writes it, which must
+       not discard data sharing its first or last cache line */
+    if ((((uintptr_t)svcReq->ptrResp % CacheP_CACHELINE_ALIGNMENT) != 0U) ||
+        ((svcReq->respCap % CacheP_CACHELINE_ALIGNMENT) != 0U))
+    {
+        DebugP_log("\r\n [HSM_CLIENT] WolfHsmService response buffer not cache aligned\r\n");
+        return SystemP_FAILURE;
+    }
+#endif
+
+    reqBuff  = svcReq->ptrReq;
+    respBuff = svcReq->ptrResp;
+
+    svcReq->errCode = HSM_WOLFHSM_ERR_NONE;
+    svcReq->respLen = 0U;
+    svcReq->crcResp = 0U;
+    svcReq->crcReq  = crc16_ccit(reqBuff, (uint16_t)svcReq->reqLen);
+
+    /* request must reach memory; response lines must not be dirty, or an
+       eviction could overwrite what the HSM writes */
+    HSMCLIENT_CACHE_WB_INV(reqBuff, GET_CACHE_ALIGNED_SIZE(svcReq->reqLen), CacheP_TYPE_ALL);
+    HSMCLIENT_CACHE_WB_INV(respBuff, svcReq->respCap, CacheP_TYPE_ALL);
+
+    HsmClient->ReqMsg.destClientId = HSM_CLIENT_ID_1;
+    HsmClient->ReqMsg.srcClientId  = HsmClient->ClientId;
+    HsmClient->ReqMsg.flags        = HSM_FLAG_AOP;
+    HsmClient->ReqMsg.serType      = HSM_MSG_WOLFHSM_SERVICE;
+
+    /* Stage the application struct into the driver-owned host buffer */
+    effReq = (WolfHsmServiceReq_t *)HsmClient_getIPCBuffPtr(svcReq, sizeof(WolfHsmServiceReq_t));
+    effReq->ptrReq  = (uint8_t *)(uintptr_t)SOC_virtToPhy(reqBuff);
+    effReq->ptrResp = (uint8_t *)(uintptr_t)SOC_virtToPhy(respBuff);
+
+    HsmClient->ReqMsg.args    = (void *)(uintptr_t)SOC_virtToPhy(effReq);
+    HsmClient->ReqMsg.crcArgs = crc16_ccit((uint8_t *)effReq, sizeof(WolfHsmServiceReq_t));
+    HSMCLIENT_CACHE_WB_INV(effReq, GET_CACHE_ALIGNED_SIZE(sizeof(WolfHsmServiceReq_t)), CacheP_TYPE_ALL);
+
+    /* send to HSM */
+    status = HsmClient_SendAndRecv(HsmClient, timeout);
+
+    if (status == SystemP_SUCCESS)
+    {
+        /* The HSM updates errCode/respLen/crcResp on ACK and NACK alike */
+        HSMCLIENT_CACHE_INV(effReq, GET_CACHE_ALIGNED_SIZE(sizeof(WolfHsmServiceReq_t)), CacheP_TYPE_ALL);
+        resp = *effReq;
+        crcArgs = crc16_ccit((uint8_t *)&resp, sizeof(WolfHsmServiceReq_t));
+
+        if (crcArgs != HsmClient->RespMsg.crcArgs)
+        {
+            /* A request the HSM could not trust is NACKed without args
+               (HsmServer_sendErrorAndNack), so its crcArgs never matches */
+            if (HsmClient->RespFlag == HSM_FLAG_NACK)
+            {
+                DebugP_log("\r\n [HSM_CLIENT] WolfHsmService request rejected by HSM server (serType 0x%x, crcArgs 0x%x/0x%x)\r\n",
+                           HsmClient->RespMsg.serType, HsmClient->RespMsg.crcArgs, crcArgs);
+            }
+            else
+            {
+                DebugP_log("\r\n [HSM_CLIENT] CRC check for WolfHsmService response failed (flag 0x%x, crcArgs 0x%x/0x%x)\r\n",
+                           HsmClient->RespFlag, HsmClient->RespMsg.crcArgs, crcArgs);
+            }
+            status = SystemP_FAILURE;
+        }
+        else
+        {
+            svcReq->errCode = resp.errCode;
+
+            if (HsmClient->RespFlag != HSM_FLAG_ACK)
+            {
+                DebugP_log("\r\n [HSM_CLIENT] WolfHsmService request NACKed by HSM server (errCode %u, handler status %d)\r\n",
+                           (unsigned)resp.errCode, (int)resp.crcResp);
+                status = SystemP_FAILURE;
+            }
+            else if (resp.respLen > svcReq->respCap)
+            {
+                status = SystemP_FAILURE;
+            }
+            else
+            {
+                if (resp.respLen != 0U)
+                {
+                    HSMCLIENT_CACHE_INV(respBuff, GET_CACHE_ALIGNED_SIZE(resp.respLen), CacheP_TYPE_ALL);
+                    if ((uint32_t)crc16_ccit(respBuff, (uint16_t)resp.respLen) != resp.crcResp)
+                    {
+                        DebugP_log("\r\n [HSM_CLIENT] CRC check for WolfHsmService payload failed\r\n");
+                        status = SystemP_FAILURE;
+                    }
+                }
+                svcReq->respLen = resp.respLen;
+                svcReq->crcResp = resp.crcResp;
+            }
+        }
+    }
+
+    /* effReq may be svcReq itself: give the caller back its own pointers */
+    svcReq->ptrReq  = reqBuff;
+    svcReq->ptrResp = respBuff;
+
+    return status;
+}
