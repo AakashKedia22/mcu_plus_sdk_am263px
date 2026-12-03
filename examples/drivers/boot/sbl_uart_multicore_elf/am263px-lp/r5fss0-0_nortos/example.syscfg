@@ -13,6 +13,8 @@ const bootloader  = scripting.addModule("/drivers/bootloader/bootloader", {}, fa
 const bootloader1 = bootloader.addInstance();
 const hsmclient   = scripting.addModule("/drivers/hsmclient/hsmclient", {}, false);
 const hsmclient1  = hsmclient.addInstance();
+const ospi        = scripting.addModule("/drivers/ospi/ospi", {}, false);
+const ospi1       = ospi.addInstance();
 const uart        = scripting.addModule("/drivers/uart/uart", {}, false);
 const uart1       = uart.addInstance();
 const debug_log   = scripting.addModule("/kernel/dpl/debug_log");
@@ -43,6 +45,26 @@ bootloader1.bootMedia = "MEM";
 bootloader1.$name     = "CONFIG_BOOTLOADER_0";
 
 hsmclient1.$name = "CONFIG_HSMCLIENT0";
+
+/* OSPI in 1S-1S-1S with direct access (DAC) enabled, opened by Drivers_open()
+ * before the HSM runtime starts: the wolfHSM HSM service reads its key blob
+ * store from the memory-mapped flash window at boot. Same settings as the
+ * hsm_services app and the ospi_flash_diag example. */
+const divider29       = system.clockTree["OSPI0_CLK_GCM_CLKDIV"];
+divider29.divideValue = 5;
+
+ospi1.$name                   = "CONFIG_OSPI0";
+ospi1.OSPI.CSn0.$assign       = "OSPI0_CSn0";
+ospi1.OSPI.D7.$assign         = "MCAN1_TX";
+ospi1.OSPI.D6.$assign         = "MCAN1_RX";
+ospi1.OSPI.D5.$assign         = "MCAN0_TX";
+ospi1.OSPI.D4.$assign         = "MCAN0_RX";
+ospi1.OSPI.D3.$assign         = "OSPI0_D3";
+ospi1.OSPI.D2.$assign         = "OSPI0_D2";
+ospi1.OSPI.D1.$assign         = "OSPI0_D1";
+ospi1.OSPI.RESET_OUT0.$assign = "EPWM11_B";
+ospi1.dacEnable               = true;
+ospi1.child.$name             = "drivers_ospi_v0_ospi_v0_am263px_template0";
 
 uart1.$name            = "CONFIG_UART0";
 uart1.intrEnable       = "DISABLE";
@@ -217,3 +239,13 @@ section8.$name                       = "SIPC R5F Queue Memory";
 section8.output_section.create(1);
 section8.output_section[0].$name     = ".bss.sipc_secure_host_queue_mem";
 section8.output_section[0].alignment = 0;
+
+/**
+ * Pinmux solution for unlocked pins/peripherals. This ensures that minor changes to the automatic solver in a future
+ * version of the tool will not impact the pinmux you originally saw.  These lines can be completely deleted in order to
+ * re-solve from scratch.
+ */
+ospi1.OSPI.$suggestSolution     = "OSPI0";
+ospi1.OSPI.CLK.$suggestSolution = "OSPI0_CLK";
+ospi1.OSPI.DQS.$suggestSolution = "UART1_TXD";
+ospi1.OSPI.D0.$suggestSolution  = "OSPI0_D0";

@@ -10,6 +10,8 @@
  */
 const hsmclient         = scripting.addModule("/drivers/hsmclient/hsmclient", {}, false);
 const hsmclient1        = hsmclient.addInstance();
+const ospi              = scripting.addModule("/drivers/ospi/ospi", {}, false);
+const ospi1             = ospi.addInstance();
 const clock             = scripting.addModule("/kernel/dpl/clock");
 const debug_log         = scripting.addModule("/kernel/dpl/debug_log");
 const dpl_cfg = scripting.addModule("/kernel/dpl/dpl_cfg");
@@ -50,6 +52,22 @@ const firewall_service2 = firewall_service.addInstance();
  * Write custom configuration values to the imported modules.
  */
 hsmclient1.$name = "CONFIG_HSMCLIENT0";
+
+const divider29       = system.clockTree["OSPI0_CLK_GCM_CLKDIV"];
+divider29.divideValue = 5;
+
+ospi1.$name                   = "CONFIG_OSPI0";
+ospi1.OSPI.CSn0.$assign       = "OSPI0_CSn0";
+ospi1.OSPI.D7.$assign         = "MCAN1_TX";
+ospi1.OSPI.D6.$assign         = "MCAN1_RX";
+ospi1.OSPI.D5.$assign         = "MCAN0_TX";
+ospi1.OSPI.D4.$assign         = "MCAN0_RX";
+ospi1.OSPI.D3.$assign         = "OSPI0_D3";
+ospi1.OSPI.D2.$assign         = "OSPI0_D2";
+ospi1.OSPI.D1.$assign         = "OSPI0_D1";
+ospi1.OSPI.RESET_OUT0.$assign = "EPWM11_B";
+ospi1.dacEnable               = true;
+ospi1.child.$name             = "drivers_ospi_v0_ospi_v0_am263px_template0";
 
 clock.timerInputClkHz = 200000000;
 clock.clkSource       = "SYS_CLK";
@@ -325,3 +343,13 @@ firewall_service2.mpu_region[0].firewallId = "MBOX_RAM_SLV";
 firewall_service2.mpu_region[0].startAddr  = 0x72000400;
 firewall_service2.mpu_region[0].endAddr    = 0x720007FF;
 firewall_service2.mpu_region[0].aidConfig  = ["R5FSS0_1","R5FSS1_0","R5FSS1_1"];
+
+/**
+ * Pinmux solution for unlocked pins/peripherals. This ensures that minor changes to the automatic solver in a future
+ * version of the tool will not impact the pinmux you originally saw.  These lines can be completely deleted in order to
+ * re-solve from scratch.
+ */
+ospi1.OSPI.$suggestSolution     = "OSPI0";
+ospi1.OSPI.CLK.$suggestSolution = "OSPI0_CLK";
+ospi1.OSPI.DQS.$suggestSolution = "UART1_TXD";
+ospi1.OSPI.D0.$suggestSolution  = "OSPI0_D0";
