@@ -135,6 +135,12 @@ LIBS_PATH_NAME = \
 	${MCU_PLUS_SDK_PATH}/source/security/lib \
 	${CG_TOOL_ROOT}/lib \
 
+# Optional wolfHSM client test over HSM_MSG_WOLFHSM_SERVICE, from the wolfHSM
+# port: make WOLFHSM_PATH=<wolfHSM> [WOLFSSL_PATH=<wolfssl>]
+ifneq ($(WOLFHSM_PATH),)
+include $(WOLFHSM_PATH)/port/ti/am26xx/mcu/wolfhsm_client.mak
+endif
+
 FILES := $(FILES_common) $(FILES_$(PROFILE))
 ASMFILES := $(ASMFILES_common) $(ASMFILES_$(PROFILE))
 FILES_PATH := $(FILES_PATH_common) $(FILES_PATH_$(PROFILE))

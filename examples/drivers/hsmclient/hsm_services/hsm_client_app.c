@@ -70,14 +70,22 @@ void HsmFirewallApp(HsmClient_t *client);
 /* ========================================================================== */
 
 extern HsmClient_t gHSMClient ;
+#ifdef WH_AM26XX_CLIENT_TEST
+/* wolfHSM client test (wolfHSM port/ti/am26xx/mcu/wh_am26xx_client_test.c) */
+void wh_Am26xx_ClientTest(HsmClient_t *client);
+#endif
 
 /* Demo Application code on R5 */
 void HsmClientApp_start(void)
 {
+#ifdef WH_AM26XX_CLIENT_TEST
+    wh_Am26xx_ClientTest(&gHSMClient);
+#else
 
     /*Function call to the desired services*/
     getUIDApp(&gHSMClient);
     getVersionApp(&gHSMClient);
     HsmRngApp_start(&gHSMClient);
     HsmFirewallApp(&gHSMClient);
+#endif
 }
