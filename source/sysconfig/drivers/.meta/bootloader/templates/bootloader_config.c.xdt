@@ -151,7 +151,7 @@ Bootloader_Config gBootloaderConfig[CONFIG_BOOTLOADER_NUM_INSTANCES] =
         .disableAppImageAuth = `instance.disableAppImageAuth.toString(10).toUpperCase()`,
         .initICSSCores = `instance.initICSSCores.toString(10).toUpperCase()`,
     % } else {
-        .isAppimageSigned = TRUE,
+        .isAppimageSigned = (BOOTLOADER_SKIP_APP_AUTH ? FALSE : TRUE),
         .disableAppImageAuth = FALSE,
         .initICSSCores = FALSE,
     % }

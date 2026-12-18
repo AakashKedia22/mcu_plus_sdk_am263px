@@ -223,6 +223,21 @@ typedef struct Bootloader_Fxns_s
 } Bootloader_Fxns;
 
 /**
+ * \brief Compile-time switch (default 0 = unchanged upstream behaviour).
+ *
+ * Define as 1 (e.g. -DBOOTLOADER_SKIP_APP_AUTH=1 when building an SBL) to make
+ * the SysCfg generated bootloader config set \ref Bootloader_Config::isAppimageSigned
+ * to FALSE on AM263Px. The multi-core ELF path then does not stream the app
+ * image to the HSM for authentication (no 0xC12A/0xC12B/0xC12C requests, no
+ * wait for their replies), and the app image must be a plain, unsigned .mcelf
+ * (no x509 certificate in front). Only for development with an HSM runtime
+ * that does not implement the boot authentication service.
+ */
+#ifndef BOOTLOADER_SKIP_APP_AUTH
+#define BOOTLOADER_SKIP_APP_AUTH (0)
+#endif
+
+/**
  * \brief Bootloader driver configuration, these are filled by SysCfg based on the boot media selected.
  */
 typedef struct Bootloader_Config_s
