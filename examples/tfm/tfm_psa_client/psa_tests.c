@@ -64,6 +64,7 @@ static uint8_t *ns_dup(const uint8_t *src, size_t n)
 /* ----------------------------------------------------------- reporting */
 
 static uint32_t gPass, gFail;
+static uint32_t gSeenTimeouts;
 static uint32_t gTestCalls, gTestNs;     /* per test accumulation */
 
 static void fmt_us(char *buf, uint32_t ns)
@@ -106,6 +107,13 @@ static void log_call(const char *name, psa_status_t st, uint32_t cycles)
                (s->last_irq_cycles != 0u) ? c : "none");
     gTestCalls++;
     gTestNs += ns;
+    if (s->call_timeouts != gSeenTimeouts) {
+        gSeenTimeouts = s->call_timeouts;
+        DebugP_log("[NS] TIMEOUT: no reply from the HSM within %u ms (further calls fail at once)\r\n",
+                   TFM_NS_CALL_TIMEOUT_MS);
+        tfm_ns_plat_dump_link("timeout");
+        tfm_ns_plat_dump_hsm_log();
+    }
 }
 
 #define PSA(st, name, call)                                  \
@@ -141,6 +149,7 @@ static void test_end(const char *name, int ok, psa_status_t st)
         gFail++;
         DebugP_log("[FAIL] %s (last status %d, %u calls, %s us total)\r\n", name, (int)st, gTestCalls, t);
     }
+    tfm_ns_plat_dump_hsm_log();
 }
 
 /* --------------------------------------------------------------- tests */
@@ -678,6 +687,7 @@ uint32_t psa_tests_smoke(void)
     DebugP_log("[SMOKE] psa_framework_version=0x%08x (expect 0x%08x), %s us, doorbells=%u, reply irqs=%u, "
                "last irq pending=0x%x\r\n", v, (uint32_t)PSA_FRAMEWORK_VERSION, a, s->notifies, s->reply_irqs,
                s->last_irq_pending);
+    tfm_ns_plat_dump_hsm_log();
     return (v == PSA_FRAMEWORK_VERSION) ? 0u : 1u;
 }
 
@@ -702,6 +712,7 @@ uint32_t psa_tests_run_all(void)
     t_latency();
 
     tfm_ns_plat_dump_link("end of suite");
+    tfm_ns_plat_dump_hsm_log();
     DebugP_log("TFM-PSA SUMMARY: pass=%u fail=%u\r\n", gPass, gFail);
     return gFail;
 }

@@ -61,14 +61,27 @@ int main(void)
                (uint32_t)AM263PX_HSM_LINK_ADDR);
     tfm_ns_plat_dump_link("before handshake");
 
+#if TFM_PSA_SMOKE
+    /* Smoke HSM image: it answers the first doorbell it sees while it waits for
+     * ns_magic, so ring one before the handshake and wait for one back. */
+    {
+        int rc = tfm_ns_plat_smoke_doorbell(3000u);
+
+        DebugP_log("[SMOKE] raw doorbell round trip: %s\r\n", (rc == 0) ? "PASS" : "FAIL (no reply)");
+        tfm_ns_plat_dump_hsm_log();
+    }
+#endif
     ret = tfm_ns_mailbox_init(&gNsQueue);
     if (ret != MAILBOX_SUCCESS) {
         DebugP_log("[TFM-PSA-CLIENT] FATAL: tfm_ns_mailbox_init failed (%d), not running tests\r\n", (int)ret);
         fails = 1;
+        tfm_ns_plat_dump_link("init failed");
+        tfm_ns_plat_dump_hsm_log();
     } else if (tfm_ns_wait_for_s_cpu_ready() != 0) {
         DebugP_log("[TFM-PSA-CLIENT] FATAL: HSM not ready\r\n");
         fails = 1;
     } else {
+        tfm_ns_plat_dump_hsm_log();
 #if TFM_PSA_SMOKE
         fails = psa_tests_smoke();
         DebugP_log("[SMOKE] %s\r\n", (fails == 0u) ? "PASS" : "FAIL");

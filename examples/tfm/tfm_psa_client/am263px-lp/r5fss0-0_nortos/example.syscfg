@@ -21,6 +21,7 @@ const mpu_armv77 = mpu_armv7.addInstance();
 const mpu_armv78 = mpu_armv7.addInstance();
 const mpu_armv79 = mpu_armv7.addInstance();
 const mpu_armv710 = mpu_armv7.addInstance();
+const mpu_armv711 = mpu_armv7.addInstance();
 const default_linker  = scripting.addModule("/memory_configurator/default_linker", {}, false);
 const default_linker1 = default_linker.addInstance();
 const general         = scripting.addModule("/memory_configurator/general", {}, false);
@@ -120,6 +121,16 @@ mpu_armv710.size              = 11;
 mpu_armv710.attributes        = "Device";
 mpu_armv710.allowExecute      = false;
 
+/* HSM log mirror written by the TF-M image (AM263PX_TFM_LOG_OCRAM_ADDR=0x70080000,
+ * 8 KB ring). Not in the linker map, non-cacheable so the R5F always reads the
+ * HSM's latest bytes. */
+mpu_armv711.$name             = "CONFIG_MPU_REGION10";
+mpu_armv711.accessPermissions = "Supervisor RD+WR, User RD";
+mpu_armv711.baseAddr          = 0x70080000;
+mpu_armv711.size              = 15;
+mpu_armv711.attributes        = "NonCached";
+mpu_armv711.allowExecute      = false;
+
 default_linker1.$name = "memory_configurator_default_linker0";
 
 general1.$name        = "CONFIG_GENERAL0";
@@ -137,13 +148,13 @@ region1.memory_region[1].size                = 0x7FC0;
 region1.memory_region[2].type                = "TCMB";
 region1.memory_region[2].size                = 0x8000;
 region1.memory_region[2].$name               = "R5F_TCMB";
-/* Code, rodata, .data: OCRAM bank 1, clear of the SBL (0x70002000..0x7003E800),
+/* Code, rodata, .data: OCRAM bank 1 above the 32 KB HSM log mirror at 0x70080000, clear of the SBL (0x70002000..0x7003E800),
  * of the SBL's HSM image window (MSRAM_HSMRT, 0x7003E800..0x7007E800) and of
  * the SBL file buffer (0x70180000..0x701FFFFF). */
 region1.memory_region[3].$name               = "OCRAM";
 region1.memory_region[3].auto                = false;
-region1.memory_region[3].manualStartAddress  = 0x70080000;
-region1.memory_region[3].size                = 0x40000;
+region1.memory_region[3].manualStartAddress  = 0x70090000;
+region1.memory_region[3].size                = 0x30000;
 /* Non-loadable data in OCRAM bank 3 (the SBL file buffer is dead once the app
  * runs; NOLOAD sections are not copied by the SBL). Bank 2 is not used. */
 region1.memory_region[4].$name               = "OCRAM_NC";

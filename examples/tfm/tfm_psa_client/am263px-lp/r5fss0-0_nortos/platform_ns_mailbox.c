@@ -138,6 +138,52 @@ void tfm_ns_plat_dump_link(const char *tag)
                gStats.call_timeouts);
 }
 
+/* ----------------------------------------------------------- HSM log */
+
+#define HSM_LOG_MAGIC   0x4C4D4654u /* "TFML", am263px_log.h */
+struct hsm_log_ring {
+    volatile uint32_t magic, version, size, wr;
+    volatile uint8_t data[];
+};
+static uint32_t gHsmLogRd;
+static uint32_t gHsmLogSeen;
+
+void tfm_ns_plat_dump_hsm_log(void)
+{
+    const struct hsm_log_ring *r = (const struct hsm_log_ring *)(uintptr_t)TFM_NS_HSM_LOG_ADDR;
+    uint32_t size = r->size, wr = r->wr, rd = gHsmLogRd;
+    char line[96];
+    uint32_t n = 0;
+
+    if ((r->magic != HSM_LOG_MAGIC) || (r->version != 1u) || (size == 0u) || (size > 0x7FF0u)) {
+        DebugP_log("HSM log: none (magic=0x%08x)\r\n", r->magic);
+        return;
+    }
+    gHsmLogSeen = 1;
+    if ((uint32_t)(wr - rd) > size) {
+        DebugP_log("[HSM] ... %u bytes lost (ring wrapped)\r\n", (uint32_t)(wr - rd - size));
+        rd = wr - size;
+    }
+    while (rd != wr) {
+        char c = (char)r->data[rd % size];
+
+        rd++;
+        if (c == '\n' || n >= sizeof(line) - 1u) {
+            line[n] = '\0';
+            DebugP_log("[HSM] %s\r\n", line);
+            n = 0;
+            if (c != '\n' && c != '\r') line[n++] = c;
+        } else if ((c != '\r') && ((uint8_t)c >= 0x20u || c == '\t')) {
+            line[n++] = c;
+        }
+    }
+    if (n != 0u) {
+        line[n] = '\0';
+        DebugP_log("[HSM] %s\r\n", line);
+    }
+    gHsmLogRd = rd;
+}
+
 static const char *state_name(uint32_t s)
 {
     if (s == AM263PX_SPE_STATE_BOOTED) return "BOOTED";
@@ -171,10 +217,67 @@ static void reply_isr(void *args)
 
 /* --------------------------------------------------------------- HAL hooks */
 
+static int gIrqReady;
+
+/* Clear whatever the SBL's SIPC left pending (HSM boot-notify), then take the
+ * reply interrupt. Level interrupt, like the SDK SIPC driver. */
+static int32_t plat_irq_init(void)
+{
+    HwiP_Params hwiParams;
+    int32_t status;
+
+    if (gIrqReady) {
+        return SystemP_SUCCESS;
+    }
+    HW_WR_REG32(AM263PX_R5F0_MBOX_PENDING_REG, HW_RD_REG32(AM263PX_R5F0_MBOX_PENDING_REG));
+    HwiP_Params_init(&hwiParams);
+    hwiParams.intNum   = AM263PX_R5F_MBOX_IRQ;
+    hwiParams.callback = reply_isr;
+    hwiParams.args     = NULL;
+    hwiParams.isPulse  = 0;
+    status = HwiP_construct(&gHwi, &hwiParams);
+    if (status != SystemP_SUCCESS) {
+        DebugP_log("[NS] FATAL: HwiP_construct(irq %u) failed %d\r\n", AM263PX_R5F_MBOX_IRQ, status);
+        return status;
+    }
+    gIrqReady = 1;
+    return SystemP_SUCCESS;
+}
+
+/* Smoke test helper: one raw doorbell (before any handshake), wait for one
+ * doorbell back. The smoke HSM image answers the first doorbell it sees while
+ * it waits for ns_magic. Returns 0 on a reply. */
+int tfm_ns_plat_smoke_doorbell(uint32_t timeout_ms)
+{
+    uint32_t t0, span = ms_to_cycles(timeout_ms), pend = 0;
+    const struct am263px_hsm_link *l = AM263PX_HSM_LINK;
+
+    if (plat_irq_init() != SystemP_SUCCESS) {
+        return -1;
+    }
+    t0 = tfm_ns_plat_cycles();
+    while ((l->spe_state != AM263PX_SPE_STATE_BOOTED) && ((uint32_t)(tfm_ns_plat_cycles() - t0) < ms_to_cycles(TFM_NS_LINK_BOOTED_TIMEOUT_MS))) {
+    }
+    DebugP_log("[SMOKE] spe_state=0x%08x (%s) spe_version=%u spe_error=%u\r\n", l->spe_state,
+               state_name(l->spe_state), l->spe_version, l->spe_error);
+    gStats.reply_irqs = 0;
+    ring_hsm();
+    t0 = tfm_ns_plat_cycles();
+    while ((uint32_t)(tfm_ns_plat_cycles() - t0) < span) {
+        pend = HW_RD_REG32(AM263PX_R5F0_MBOX_PENDING_REG);
+        if ((gStats.reply_irqs != 0u) || (pend != 0u)) {
+            break;
+        }
+    }
+    DebugP_log("[SMOKE] doorbell reply: irqs=%u irq_pending=0x%x pending_now=0x%x after %u us\r\n",
+               gStats.reply_irqs, gStats.last_irq_pending, pend,
+               (uint32_t)((tfm_ns_plat_cycles() - t0) / gCyclesPerUs));
+    return ((gStats.reply_irqs != 0u) || (pend != 0u)) ? 0 : -1;
+}
+
 int32_t tfm_ns_mailbox_hal_init(struct ns_mailbox_queue_t *queue)
 {
     struct am263px_hsm_link *link = AM263PX_HSM_LINK;
-    HwiP_Params hwiParams;
     uint32_t t0, span, lastRing, st;
     int32_t status;
 
@@ -185,17 +288,8 @@ int32_t tfm_ns_mailbox_hal_init(struct ns_mailbox_queue_t *queue)
     }
     gQueue = queue;
 
-    /* Clear whatever the SBL's SIPC left pending (HSM boot-notify), then
-     * take the reply interrupt. Level interrupt, like the SDK SIPC driver. */
-    HW_WR_REG32(AM263PX_R5F0_MBOX_PENDING_REG, HW_RD_REG32(AM263PX_R5F0_MBOX_PENDING_REG));
-    HwiP_Params_init(&hwiParams);
-    hwiParams.intNum   = AM263PX_R5F_MBOX_IRQ;
-    hwiParams.callback = reply_isr;
-    hwiParams.args     = NULL;
-    hwiParams.isPulse  = 0;
-    status = HwiP_construct(&gHwi, &hwiParams);
+    status = plat_irq_init();
     if (status != SystemP_SUCCESS) {
-        DebugP_log("[NS] FATAL: HwiP_construct(irq %u) failed %d\r\n", AM263PX_R5F_MBOX_IRQ, status);
         return MAILBOX_INIT_ERROR;
     }
 
@@ -223,7 +317,9 @@ int32_t tfm_ns_mailbox_hal_init(struct ns_mailbox_queue_t *queue)
                    link->spe_version, AM263PX_HSM_LINK_VERSION);
     }
 
-    /* Publish the queue: ns_magic last. */
+    /* Publish the queue: drop a stale magic first, ns_magic last. */
+    link->ns_magic      = 0u;
+    DSB();
     link->ns_version    = AM263PX_HSM_LINK_VERSION;
     link->ns_queue_size = (uint32_t)sizeof(*queue);
     link->ns_queue_addr = (uint32_t)(uintptr_t)queue;
@@ -242,11 +338,13 @@ int32_t tfm_ns_mailbox_hal_init(struct ns_mailbox_queue_t *queue)
         if (link->spe_state == AM263PX_SPE_STATE_ERROR) {
             DebugP_log("[NS] FATAL: HSM link error, spe_error=%u\r\n", link->spe_error);
             tfm_ns_plat_dump_link("link error");
+            tfm_ns_plat_dump_hsm_log();
             return MAILBOX_INIT_ERROR;
         }
         if ((uint32_t)(now - t0) >= span) {
             DebugP_log("[NS] FATAL: no LINKED after %u ms\r\n", TFM_NS_LINK_LINKED_TIMEOUT_MS);
             tfm_ns_plat_dump_link("link timeout");
+            tfm_ns_plat_dump_hsm_log();
             return MAILBOX_INIT_ERROR;
         }
         if ((uint32_t)(now - lastRing) >= ms_to_cycles(500u)) {
@@ -265,6 +363,11 @@ int32_t tfm_ns_mailbox_hal_notify_peer(void)
     gNotifyCycles = tfm_ns_plat_cycles();
     gStats.last_irq_cycles = 0u;
     gWaiting = 1u;
+    if (gTimedOut != 0u) {
+        /* HSM already failed to answer once: fail further calls at once */
+        gNotifyCycles -= ms_to_cycles(TFM_NS_CALL_TIMEOUT_MS);
+        return MAILBOX_SUCCESS;
+    }
     gStats.notifies++;
     ring_hsm();
     return MAILBOX_SUCCESS;
@@ -290,13 +393,12 @@ static void watchdog_poll(void)
     if ((uint32_t)(tfm_ns_plat_cycles() - gNotifyCycles) < ms_to_cycles(TFM_NS_CALL_TIMEOUT_MS)) {
         return;
     }
-    /* Fail the pending slot(s) as if the HSM had replied with an error. */
+    /* Fail the pending slot(s) as if the HSM had replied with an error. No
+     * printing here (IRQs are masked, the console may need them): the caller
+     * sees call_timeouts change and reports. */
     gStats.call_timeouts++;
     gTimedOut = 1u;
     gWaiting = 0u;
-    DebugP_log("[NS] TIMEOUT: no reply from the HSM after %u ms (pend=0x%x replied=0x%x)\r\n",
-               TFM_NS_CALL_TIMEOUT_MS, st->pend_slots, st->replied_slots);
-    tfm_ns_plat_dump_link("timeout");
     for (i = 0; i < NUM_MAILBOX_QUEUE_SLOT; i++) {
         if ((st->pend_slots & (1u << i)) != 0u) {
             uint32_t k;

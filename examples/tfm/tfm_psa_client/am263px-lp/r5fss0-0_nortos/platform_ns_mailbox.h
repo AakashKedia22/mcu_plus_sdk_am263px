@@ -45,6 +45,17 @@ const struct tfm_ns_plat_stats *tfm_ns_plat_get_stats(void);
  * (the NS window of am263px_hsm_link.h), 0 otherwise. */
 int tfm_ns_plat_addr_ok(const void *p, size_t len);
 
+/* Decode the HSM log mirror in OCRAM (am263px_log.c ring at TFM_NS_HSM_LOG_ADDR)
+ * and print the text not printed before with a "[HSM] " prefix. Prints
+ * "HSM log: none" if the region holds no valid ring. */
+#ifndef TFM_NS_HSM_LOG_ADDR
+#define TFM_NS_HSM_LOG_ADDR 0x70080000u
+#endif
+void tfm_ns_plat_dump_hsm_log(void);
+
+/* Smoke test: raw doorbell before the handshake, wait for one back. 0 = reply seen. */
+int tfm_ns_plat_smoke_doorbell(uint32_t timeout_ms);
+
 /* Print the link block and stats on the console. */
 void tfm_ns_plat_dump_link(const char *tag);
 
