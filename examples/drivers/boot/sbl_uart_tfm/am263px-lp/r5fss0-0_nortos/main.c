@@ -85,14 +85,17 @@ extern HsmClient_t gHSMClient ;
  * 2 FAILED:    ROM replied with an error */
 extern volatile uint32_t gHsmrtLoadStatus;
 
-#define SBL_HEARTBEAT_PERIOD_USEC (1000000U)
+#define SBL_HEARTBEAT_PERIOD_USEC (8000000U)
 
 /*
  * The SBL has no UART log (the UART is the xmodem channel), so DebugP_log
  * prints nothing. These helpers poll UART0 directly. They are only used
  * before the xmodem transfer starts, so they cannot corrupt it. The host
- * script must not be sending yet (start uart_bootloader.py for the app after
- * "boot-notify OK" appears).
+ * script must not be sending yet. Keep the text short and free of capital 'C'
+ * (the xmodem sender treats 'C' as the receiver's start request, and counts
+ * any other byte as an error against its retry=100 budget). The heartbeat only
+ * fires after 8 s, i.e. in the hang case; if heartbeat lines show up, the app
+ * transfer started afterwards will not work anyway (no HSM boot-notify).
  */
 static void sblPuts(const char *str)
 {
@@ -124,10 +127,10 @@ static volatile uint32_t gHeartbeatCount;
 static void sblHeartbeat(ClockP_Object *obj, void *args)
 {
     gHeartbeatCount++;
-    sblPuts("SBL: still waiting for HSM, hsmrt load status=");
+    sblPuts("SBL: HSM wait, load status=");
     sblPutU32(gHsmrtLoadStatus);
-    sblPuts(" (1 requested: ROM not replied, 2 failed, 3 loaded: boot-notify pending), t=");
-    sblPutU32(gHeartbeatCount);
+    sblPuts(" t=");
+    sblPutU32(gHeartbeatCount * (SBL_HEARTBEAT_PERIOD_USEC / 1000000U));
     sblPuts("s\r\n");
 }
 
@@ -181,15 +184,13 @@ int main(void)
     System_init();
     Drivers_open();
 #if BOOTLOADER_SKIP_APP_AUTH
-    sblPuts("SBL: loading TF-M HSM image (");
-    sblPutU32((uint32_t)HSMRT_IMG_SIZE_IN_BYTES);
-    sblPuts(" bytes) via ROM, then waiting for HSM boot-notify\r\nSBL: waiting for HSM boot-notify\r\n");
+    sblPuts("SBL: waiting for HSM boot-notify\r\n");
     sblHeartbeatStart();
 #endif
     Bootloader_socLoadHsmRtFw(&gHSMClient, gHsmRtFw, HSMRT_IMG_SIZE_IN_BYTES);
 #if BOOTLOADER_SKIP_APP_AUTH
     sblHeartbeatStop();
-    sblPuts("SBL: HSM boot-notify OK (app authentication skipped, plain .mcelf expected)\r\n");
+    sblPuts("SBL: HSM boot-notify OK\r\n");
 #endif
     Bootloader_socInitL2MailBoxMemory();
 
