@@ -13,6 +13,8 @@
 #include <kernel/dpl/DebugP.h>
 #include "ti_drivers_config.h"
 #include "ti_board_config.h"
+#include "ti_drivers_open_close.h"
+#include "ti_board_open_close.h"
 
 #include "tfm_ns_mailbox.h"
 #include "tfm_multi_core_api.h"
@@ -52,6 +54,8 @@ int main(void)
 
     System_init();
     Board_init();
+    Drivers_open();        /* opens UART0: the DebugP UART log needs it */
+    Board_driversOpen();
     tfm_ns_plat_perf_init();
 
     DebugP_log("\r\n[TFM-PSA-CLIENT] AM263Px R5F (r5fss0-0) PSA client, link version %u, %s build, cpu %u MHz\r\n",
