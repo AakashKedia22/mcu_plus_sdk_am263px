@@ -9,10 +9,13 @@
 #include <stdint.h>
 
 /* Run every test, print "[PASS]/[FAIL] name" per test and the final
- * "TFM-PSA SUMMARY: pass=N fail=M". Returns the number of failures. */
+ * "PSA SUMMARY: pass=N fail=M" (same line in all four configs). Returns the number of failures. */
 uint32_t psa_tests_run_all(void);
 
-/* One psa_framework_version() call: the smallest possible round trip. */
+/* Prints "CONFIG=..." (psa_tests_run_all does it too). */
+void psa_tests_banner(void);
+
+/* Remote builds only: one psa_framework_version() call: the smallest possible round trip. */
 uint32_t psa_tests_smoke(void);
 
 #endif

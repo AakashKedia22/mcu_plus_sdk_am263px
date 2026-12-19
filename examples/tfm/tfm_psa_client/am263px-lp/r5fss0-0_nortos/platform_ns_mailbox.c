@@ -36,48 +36,14 @@
 
 /* ------------------------------------------------------------------ perf */
 
-static uint32_t gCyclesPerUs = 400u;
-
-void tfm_ns_plat_perf_init(void)
-{
-    uint32_t pmcr, cen = 0x80000000u;
-
-    /* PMCR: E=1 (enable), C=1 (reset cycle counter), D=0 (count every cycle) */
-    __asm volatile("mrc p15, 0, %0, c9, c12, 0" : "=r"(pmcr));
-    pmcr |= (1u << 0) | (1u << 2);
-    pmcr &= ~(1u << 3);
-    __asm volatile("mcr p15, 0, %0, c9, c12, 0" :: "r"(pmcr));
-    __asm volatile("mcr p15, 0, %0, c9, c12, 1" :: "r"(cen)); /* PMCNTENSET */
-    DSB();
-
-    gCyclesPerUs = (uint32_t)(SOC_getSelfCpuClk() / 1000000u);
-    if (gCyclesPerUs == 0u) {
-        gCyclesPerUs = 400u;
-    }
-}
-
-uint32_t tfm_ns_plat_cycles(void)
-{
-    uint32_t v;
-    __asm volatile("mrc p15, 0, %0, c9, c13, 0" : "=r"(v));
-    return v;
-}
-
-uint32_t tfm_ns_plat_cpu_mhz(void)
-{
-    return gCyclesPerUs;
-}
-
-uint32_t tfm_ns_plat_cycles_to_ns(uint32_t cycles)
-{
-    return (uint32_t)(((uint64_t)cycles * 1000u) / gCyclesPerUs);
-}
+/* The cycle counter (tfm_ns_plat_perf_init/cycles/cycles_to_ns/cpu_mhz) lives in psa_perf.c,
+ * shared with the local (no mailbox) build so both time with the same R5F counter. */
 
 /* Timeouts are compared as (uint32_t)(now - start) < span, so span must stay
  * below 2^32 cycles (about 10 s at 400 MHz): saturate. */
 static uint32_t ms_to_cycles(uint32_t ms)
 {
-    uint64_t c = (uint64_t)ms * 1000u * gCyclesPerUs;
+    uint64_t c = (uint64_t)ms * 1000u * tfm_ns_plat_cpu_mhz();
 
     return (c > 0xF0000000ull) ? 0xF0000000u : (uint32_t)c;
 }
@@ -271,7 +237,7 @@ int tfm_ns_plat_smoke_doorbell(uint32_t timeout_ms)
     }
     DebugP_log("[SMOKE] doorbell reply: irqs=%u irq_pending=0x%x pending_now=0x%x after %u us\r\n",
                gStats.reply_irqs, gStats.last_irq_pending, pend,
-               (uint32_t)((tfm_ns_plat_cycles() - t0) / gCyclesPerUs));
+               (uint32_t)((tfm_ns_plat_cycles() - t0) / tfm_ns_plat_cpu_mhz()));
     return ((gStats.reply_irqs != 0u) || (pend != 0u)) ? 0 : -1;
 }
 
@@ -353,7 +319,7 @@ int32_t tfm_ns_mailbox_hal_init(struct ns_mailbox_queue_t *queue)
         }
     }
     DebugP_log("[NS] link: LINKED after %u us (spe_version=%u spe_error=%u)\r\n",
-               (uint32_t)((tfm_ns_plat_cycles() - t0) / gCyclesPerUs),
+               (uint32_t)((tfm_ns_plat_cycles() - t0) / tfm_ns_plat_cpu_mhz()),
                link->spe_version, link->spe_error);
     return MAILBOX_SUCCESS;
 }

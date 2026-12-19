@@ -46,6 +46,8 @@ endif
 TFM_SRC ?= $(abspath $(MCU_PLUS_SDK_PATH)/../../trusted-firmware-m)
 TFM_HSM_LINK_DIR ?= $(TFM_SRC)/platform/ext/target/ti/am263px_hsm
 SMOKE ?= 0
+# ITS=1: also compile and run the ITS test (psa_its_*, a TF-M call); off in the PSA Crypto comparison builds
+ITS ?= 0
 APPNAME := tfm_psa_client$(if $(filter 1,$(SMOKE)),_smoke,)
 
 OUTNAME:=$(APPNAME).$(PROFILE).out
@@ -70,6 +72,7 @@ FILES_common := \
 	main.c \
 	platform_ns_mailbox.c \
 	psa_tests.c \
+	psa_perf.c \
 	ns_abi_probe.c \
 	$(TFM_NS_SRC_FILES) \
 	ti_drivers_config.c \
@@ -105,6 +108,7 @@ DEFINES_common := \
 	-DSOC_AM263PX \
 	-DOS_NORTOS \
 	-DTFM_PSA_SMOKE=$(SMOKE) \
+	-DPSA_TEST_ITS=$(ITS) \
 	-DTFM_MULTI_CORE_TOPOLOGY \
 	-DTFM_ISOLATION_LEVEL=1 \
 	-DCONFIG_TFM_PARTITION_META \
